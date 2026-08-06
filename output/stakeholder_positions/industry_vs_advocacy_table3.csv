@@ -1,0 +1,30 @@
+axis,stance,meaning,ind_pct,ind_ci,adv_pct,adv_ci,delta,ind_n,adv_n
+pos_oversight,H1,universal oversight,9,5-16,46,35-57,-37,118,72
+pos_oversight,H2,risk-tiered oversight,89,82-93,51,40-63,38,118,72
+pos_oversight,H3,recommended not mandated,2,0-6,3,1-10,-1,118,72
+pos_oversight,H4,autonomous ok,0,0-3,0,0-5,0,118,72
+pos_regulation,R1,new AI regulation,10,6-16,50,39-61,-40,143,70
+pos_regulation,R2,risk-tiered adaptation,33,26-41,24,16-35,9,143,70
+pos_regulation,R3,clarify existing,45,38-54,17,10-28,28,143,70
+pos_regulation,R4,reduce burden,4,2-9,6,2-14,-2,143,70
+pos_regulation,R5,self-governance,8,4-13,3,1-10,5,143,70
+pos_liability,L1,developer accountability,2,1-7,21,12-34,-19,94,48
+pos_liability,L2,shared liability,61,51-70,65,50-77,-4,94,48
+pos_liability,L3,current law ok,2,1-7,0,0-7,2,94,48
+pos_liability,L4,federal safe harbor,30,21-40,12,6-25,17,94,48
+pos_liability,L5,new framework,5,2-12,2,0-11,3,94,48
+pos_reimbursement,P1,AI payment codes,18,12-26,17,9-30,1,122,47
+pos_reimbursement,P2,value-based,25,19-34,23,14-37,2,122,47
+pos_reimbursement,P3,remove FFS barriers,9,5-15,0,0-8,9,122,47
+pos_reimbursement,P4,CMS pilots,11,6-17,9,3-20,2,122,47
+pos_reimbursement,P5,multiple reforms,37,29-46,51,37-65,-14,122,47
+pos_interoperability,D1,strengthen standards,36,28-45,31,19-46,5,124,42
+pos_interoperability,D2,expand data,50,41-59,55,40-69,-5,124,42
+pos_interoperability,D3,patient-controlled,2,1-7,7,2-19,-5,124,42
+pos_interoperability,D4,prevent gatekeeping,7,4-13,2,0-12,5,124,42
+pos_interoperability,D5,federal infra,4,2-9,5,1-16,-1,124,42
+pos_evaluation,E1,pre-market,0,0-3,3,1-11,-3,127,62
+pos_evaluation,E2,post-market,6,3-11,8,3-18,-3,127,62
+pos_evaluation,E3,full lifecycle,81,73-87,81,69-89,0,127,62
+pos_evaluation,E4,industry-led,8,4-14,0,0-6,8,127,62
+pos_evaluation,E5,independent/federal,6,3-11,8,3-18,-3,127,62

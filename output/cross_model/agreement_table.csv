@@ -1,0 +1,11 @@
+variable,n,pct_agreement,cohen_kappa
+pos_oversight,446,46.6,0.31
+pos_regulation,446,72.4,0.64
+pos_liability,446,78.9,0.667
+pos_reimbursement,446,76.0,0.683
+pos_interoperability,446,72.2,0.628
+pos_evaluation,446,75.3,0.606
+commenter_type,446,64.1,0.582
+evidence_type,446,57.6,0.47
+has_cfr_citation,446,98.7,0.967
+n_proposals,446,27.6,within1=46.2%

@@ -1,0 +1,89 @@
+CROSS-MODEL REPLICATION: openai gpt-4o vs Claude Opus 4.7
+Comments coded by both models: 446
+
+1. PER-VARIABLE AGREEMENT
+            variable   n  pct_agreement   cohen_kappa
+       pos_oversight 446           46.6          0.31
+      pos_regulation 446           72.4          0.64
+       pos_liability 446           78.9         0.667
+   pos_reimbursement 446           76.0         0.683
+pos_interoperability 446           72.2         0.628
+      pos_evaluation 446           75.3         0.606
+      commenter_type 446           64.1         0.582
+       evidence_type 446           57.6          0.47
+    has_cfr_citation 446           98.7         0.967
+         n_proposals 446           27.6 within1=46.2%
+
+Mean kappa across six position axes: 0.589
+
+2. COALITION STRUCTURE REPLICATION
+                           claude  second_model
+Comprehensive Pragmatists     233            93
+Limited Engagement            125           165
+Selective Universalists        88           188
+
+Adjusted Rand index between the two coalition solutions: 0.268
+(ARI 1.0 = identical partitions; >0.5 = strong structural replication)
+
+3. INDUSTRY vs ADVOCACY, KEY STANCES (% of those addressing)
+axis                  stance     Claude ind/adv    Second ind/adv
+pos_oversight         H1            9/46             30/71       
+pos_oversight         H2           89/51             41/14       
+pos_regulation        R1           10/50             16/45       
+pos_liability         L4           30/12             41/31       
+pos_evaluation        E3           81/81             65/77       
+
+3b. SENSITIVITY: stakeholder groups from the second model,
+    positions from the primary model (best instrument per variable)
+axis                  stance    primary ind/adv       substituted
+pos_oversight         H1            9/46              8/46       
+pos_oversight         H2           89/51             90/51       
+pos_regulation        R1           10/50              8/45       
+pos_liability         L4           30/12             28/17       
+pos_evaluation        E3           81/81             82/74       
+  Axis-level tests under substitution:
+    pos_oversight          chi2=  25.6  p=2.7e-06
+    pos_regulation         chi2=  28.3  p=1.1e-05
+    pos_liability          chi2=  25.2  p=4.7e-05
+    pos_reimbursement      chi2=   2.2  p=7.0e-01
+    pos_interoperability   chi2=   3.5  p=4.8e-01
+    pos_evaluation         chi2=   3.1  p=3.8e-01
+
+3c. MOBILIZATION ORDERING (does the depth finding survive?)
+type      n  primary med  second med
+AIC      22         10.0        12.0
+HSP      47         10.0        15.0
+HIT     124          9.5        13.0
+ADV      77          8.0        12.0
+PAY      10          8.0        15.0
+MPS      54          8.0        11.0
+POL      11          7.0        10.0
+LAB       5          7.0        11.0
+TEC       8          5.5         5.5
+IND      88          3.5         3.5
+  Spearman rho between the two median rankings: 0.844 (p=2.1e-03)
+  primary: organized median 9.0 vs individuals 3.5, Mann-Whitney p=1.2e-17
+  second: organized median 13.0 vs individuals 3.5, Mann-Whitney p=1.5e-17
+  Kruskal-Wallis across stakeholder types: primary H=81.5 p=8.3e-14; second H=82.0 p=6.4e-14
+  Absolute counts may differ between models. What matters is whether
+  the ranking and the organized-vs-individual gap are preserved.
+
+4. AXIS-LEVEL TESTS
+  Claude:
+    pos_oversight          chi2=  34.4  p=3.3e-08
+    pos_regulation         chi2=  46.6  p=1.8e-09
+    pos_liability          chi2=  19.0  p=7.8e-04
+    pos_reimbursement      chi2=   6.1  p=1.9e-01
+    pos_interoperability   chi2=   3.6  p=4.6e-01
+    pos_evaluation         chi2=   9.8  p=4.3e-02
+  Second model:
+    pos_oversight          chi2=  11.8  p=8.0e-03
+    pos_regulation         chi2=  13.8  p=8.0e-03
+    pos_liability          chi2=  24.8  p=5.5e-05
+    pos_reimbursement      chi2=   4.7  p=3.1e-01
+    pos_interoperability   chi2=   6.9  p=1.4e-01
+    pos_evaluation         chi2=   7.3  p=1.2e-01
+
+WHAT TO LOOK FOR: if the three coalition sizes are similar, the ARI is
+high, and the oversight/regulation/liability gaps point the same way with
+similar magnitude, the findings replicate across vendors.
