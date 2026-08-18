@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Reconcile the 7,330 "received" vs 447 "posted" gap on docket HHS-ONC-2026-0001.
+Audit duplicate-comment consolidation in the publicly posted record for docket
+HHS-ONC-2026-0001.
 
 Queries the regulations.gov v4 API for every posted comment, pulls each one's
 detail record, and reports how many identical submissions each posted comment
@@ -15,7 +16,7 @@ Usage:
 
 Outputs:
     output/docket_audit/posted_comments.csv     one row per posted comment
-    output/docket_audit/SUMMARY.txt             paste-ready reconciliation
+    output/docket_audit/SUMMARY.txt             paste-ready public-record audit
 """
 from __future__ import annotations
 import os
@@ -100,24 +101,26 @@ for i, cid in enumerate(ids, 1):
 df = pd.DataFrame(rows)
 df.to_csv(OUT / "posted_comments.csv", index=False)
 
-# ---- 3. reconcile ----
-dup = pd.to_numeric(df["duplicateComments"], errors="coerce").fillna(1)
-represented = int(dup.sum())
-campaigns = df[dup > 1].copy()
-campaigns["duplicateComments"] = dup[dup > 1]
+# ---- 3. summarize the publicly posted record ----
+# duplicateComments is the number of additional duplicate submissions attached
+# to a posted record, so every posted record contributes one represented
+# submission before its duplicates are added.
+dup = pd.to_numeric(df["duplicateComments"], errors="coerce").fillna(0)
+additional_duplicates = int(dup.sum())
+represented = len(df) + additional_duplicates
+campaigns = df[dup > 0].copy()
+campaigns["duplicateComments"] = dup[dup > 0]
 campaigns = campaigns.sort_values("duplicateComments", ascending=False)
 
-RECEIVED = 7330
 lines = [
-    f"DOCKET RECONCILIATION: {DOCKET}",
+    f"PUBLIC DOCKET AUDIT: {DOCKET}",
     "",
-    f"Agency-reported comments received:      {RECEIVED:,}",
-    f"Comments posted to the docket:          {len(df):,}",
-    f"Submissions represented by posted set:  {represented:,}",
-    f"  (sum of duplicateComments; a posted campaign copy carries its own count)",
-    f"Unexplained gap:                        {RECEIVED - represented:,}",
+    f"Publicly posted comments:               {len(df):,}",
+    f"Additional duplicates reported by API: {additional_duplicates:,}",
+    f"Submissions represented by posted set: {represented:,}",
+    "  (one per posted record, plus its reported duplicate comments)",
     "",
-    f"Posted comments representing >1 submission: {len(campaigns)}",
+    f"Posted comments with duplicates: {len(campaigns)}",
 ]
 if len(campaigns):
     lines.append("")
@@ -127,18 +130,14 @@ if len(campaigns):
         lines.append(f"  {int(r['duplicateComments']):>6,}  {str(r['title'])[:60]}  [{who[:30]}]")
 else:
     lines.append("")
-    lines.append("No posted comment reports duplicateComments > 1.")
-    lines.append("The gap is therefore NOT explained by posted campaign consolidation.")
-    lines.append("Likely causes: submissions withheld as out of scope or duplicative,")
-    lines.append("or the received count includes submissions never posted.")
+    lines.append("No posted comment reports additional duplicate submissions.")
 
 lines += [
     "",
-    "HOW TO USE THIS:",
-    "  If represented ~= 7,330, the gap is deduplication and you can state the",
-    "  campaign size precisely.",
-    "  If represented ~= 447, the withheld submissions are simply not in the public",
-    "  record and you can only state that you analyzed the complete POSTED record.",
+    "SCOPE:",
+    "  This audit describes the complete publicly posted record and any duplicate",
+    "  submissions reported for those records. It does not estimate or infer an",
+    "  unpublished total of submissions received by the agency.",
 ]
 
 txt = "\n".join(lines)
