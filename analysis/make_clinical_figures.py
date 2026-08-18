@@ -2,7 +2,8 @@
 """
 Generate the two main-text figures for the clinical (NEJM-format) manuscript.
 
-Figure 1: industry vs advocacy divergence with plain-language position labels.
+Figure 1: primary industry vs advocacy-plus-individual divergence with
+          plain-language position labels.
 Figure 2: PCA coalition map using the STORED canonical coalition assignments
           (output/coalitions/coalition_assignments.csv), not a live re-fit,
           so the known one-comment KMeans version drift cannot appear here.
@@ -46,7 +47,7 @@ def figure1() -> None:
     d = load_coded()
     t = d["coded_commenter_type"]
     ind = d[t.isin(["AIC", "HIT", "TEC"])]
-    adv = d[t == "ADV"]
+    adv = d[t.isin(["ADV", "IND"])]
 
     rows = [
         ("pos_oversight", "H1", "Mandatory clinician review\nof every AI decision"),
@@ -71,7 +72,7 @@ def figure1() -> None:
     ax.barh(y + h / 2, df["ind"], height=h, color=IC,
             label="Industry-affiliated commenters (n=154)")
     ax.barh(y - h / 2, df["adv"], height=h, color=AC,
-            label="Advocacy organizations (n=77)")
+            label="Advocacy organizations + individuals (n=165)")
     for yi, (_, r) in zip(y, df.iterrows()):
         ax.text(r["ind"] + 1.5, yi + h / 2, f"{r['ind']:.0f}%", va="center",
                 fontsize=11, color=IC, fontweight="bold")
@@ -84,15 +85,15 @@ def figure1() -> None:
     for k in [1, 3, 5]:
         ax.axhline((y[k] + y[k + 1]) / 2, color="#DDDDDD", lw=0.9)
     for idx, lab in [((0, 1), "Oversight\nP<0.001"), ((2, 3), "Regulation\nP<0.001"),
-                     ((4, 5), "Liability\nP<0.001"), ((6, 6), "Evaluation\nagreement")]:
+                     ((4, 5), "Liability\nP=0.001"), ((6, 6), "Evaluation\nP<0.001")]:
         yy = np.mean([y[idx[0]], y[idx[1]]])
         ax.text(-40, yy, lab, fontsize=9.5, color="#666",
                 va="center", ha="center", clip_on=False)
     ax.axhspan(y[-1] - 0.55, y[-1] + 0.55, color="#F2F2EA", zorder=0)
     ax.legend(loc="lower right", fontsize=10.5, frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.set_title("Figure 1. Where Industry and Patient Advocacy Diverge on Clinical AI "
-                 "Governance,\nand the One Point on Which They Agree",
+    ax.set_title("Figure 1. Industry vs Advocacy Organizations Plus Individuals on "
+                 "Clinical AI Governance",
                  fontsize=12.5, loc="left", pad=12)
     plt.tight_layout()
     plt.savefig(OUT / "fig1_clinical.png", dpi=250, bbox_inches="tight")

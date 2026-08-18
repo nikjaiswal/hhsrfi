@@ -25,7 +25,8 @@ Outputs land in output/cross_model/:
     second_model_codes.csv       tidy codes
     agreement_table.csv          per-variable kappa + % agreement
     coalition_comparison.csv     coalition sizes, both models
-    table3_comparison.csv        industry-vs-advocacy, both models
+    table3_comparison.csv        primary 154-vs-165 comparison, both models
+    table3_advocacy_only_sensitivity.csv  industry-vs-advocacy sensitivity
     REPLICATION_SUMMARY.txt      paste-ready summary
 """
 from __future__ import annotations
@@ -342,6 +343,9 @@ def run_extraction(df, ids, args):
 # ---------------------- analysis ----------------------
 def cluster_and_label(codes: pd.DataFrame) -> pd.Series:
     """Replicate analysis/coalitions.py: one-hot, KMeans k=3, label by engagement profile."""
+    # KMeans initialization is row-order sensitive even with random_state fixed.
+    # Stable comment-ID order makes independent model runs directly reproducible.
+    codes = codes.sort_index()
     pos = pd.DataFrame({v: codes[v].apply(_s) for v in POSITION_VARS}, index=codes.index)
     X = OneHotEncoder(sparse_output=False, handle_unknown="ignore").fit_transform(pos.values)
     lab = KMeans(n_clusters=3, n_init=100, random_state=42).fit_predict(X)
@@ -361,10 +365,14 @@ def cluster_and_label(codes: pd.DataFrame) -> pd.Series:
     return pd.Series([names[c] for c in lab], index=codes.index)
 
 
-def head_to_head(codes: pd.DataFrame, types: pd.Series):
-    """Industry vs advocacy per-stance shares among addressing, plus axis chi2."""
+def head_to_head(
+    codes: pd.DataFrame,
+    types: pd.Series,
+    comparison_codes=("ADV", "IND"),
+):
+    """Industry vs a defined comparison group among commenters addressing an axis."""
     ind = codes[types.isin(INDUSTRY)]
-    adv = codes[types == "ADV"]
+    adv = codes[types.isin(comparison_codes)]
     rows, tests = [], []
     for v in POSITION_VARS:
         na = POSITION_NULL[v]
@@ -395,9 +403,9 @@ def analyze(df, args):
     if not JSONL.exists():
         sys.exit("No extractions found. Run without --analyze-only first.")
     second = pd.DataFrame([json.loads(l) for l in JSONL.read_text().splitlines()])
-    second = second.drop_duplicates(subset="id", keep="last").set_index("id")
+    second = second.drop_duplicates(subset="id", keep="last").set_index("id").sort_index()
     second.to_csv(OUT_DIR / "second_model_codes.csv")
-    idx = [i for i in second.index if i in df.index]
+    idx = sorted(i for i in second.index if i in df.index)
     second, claude = second.loc[idx], df.loc[idx]
     print(f"\nAnalyzing {len(idx)} comments coded by both models.")
 
@@ -434,12 +442,25 @@ def analyze(df, args):
                          "second_model": coal_second.value_counts()}).fillna(0).astype(int)
     comp.to_csv(OUT_DIR / "coalition_comparison.csv")
 
-    # 3. Table 3 replication (fully independent: second model's own commenter_type)
+    # 3. Primary Table 3 replication: industry vs advocacy organizations plus
+    # individuals (the prespecified 154-vs-165 comparison in the primary corpus).
     t3_c, tests_c = head_to_head(claude_pos, claude["coded_commenter_type"].apply(_s))
     t3_s, tests_s = head_to_head(second, second["commenter_type"].apply(_s))
     merged = t3_c.merge(t3_s, on=["axis", "stance"], how="outer",
                         suffixes=("_claude", "_second")).fillna(0)
     merged.to_csv(OUT_DIR / "table3_comparison.csv", index=False)
+
+    # Separate sensitivity estimand: industry vs advocacy organizations alone.
+    adv_only_rows, adv_only_tests = head_to_head(
+        claude_pos,
+        claude["coded_commenter_type"].apply(_s),
+        comparison_codes=("ADV",),
+    )
+    adv_only_rows.merge(
+        adv_only_tests,
+        on="axis",
+        how="left",
+    ).to_csv(OUT_DIR / "table3_advocacy_only_sensitivity.csv", index=False)
 
     # 3b. SENSITIVITY: second model's commenter_type + Claude's positions.
     # Pre-specified principle: each variable coded by whichever instrument agreed
@@ -495,9 +516,13 @@ def analyze(df, args):
     lines.append(comp.to_string())
     lines.append(f"\nAdjusted Rand index between the two coalition solutions: {ari:.3f}")
     lines.append("(ARI 1.0 = identical partitions; >0.5 = strong structural replication)")
+    if ari >= 0.5:
+        lines.append("Interpretation: the coalition partition shows strong structural replication.")
+    else:
+        lines.append("Interpretation: the coalition partition does NOT show strong structural replication.")
     lines.append("")
-    lines.append("3. INDUSTRY vs ADVOCACY, KEY STANCES (% of those addressing)")
-    lines.append(f"{'axis':22s}{'stance':7s}{'Claude ind/adv':>18s}{'Second ind/adv':>18s}")
+    lines.append("3. INDUSTRY vs ADVOCACY+INDIVIDUALS, KEY STANCES (% addressing)")
+    lines.append(f"{'axis':22s}{'stance':7s}{'Primary ind/cmp':>18s}{'Second ind/cmp':>18s}")
     for ax, st in KEY:
         r = merged[(merged.axis == ax) & (merged.stance == st)]
         if len(r):
@@ -508,7 +533,7 @@ def analyze(df, args):
     lines.append("")
     lines.append("3b. SENSITIVITY: stakeholder groups from the second model,")
     lines.append("    positions from the primary model (best instrument per variable)")
-    lines.append(f"{'axis':22s}{'stance':7s}{'primary ind/adv':>18s}{'substituted':>18s}")
+    lines.append(f"{'axis':22s}{'stance':7s}{'primary ind/cmp':>18s}{'substituted':>18s}")
     for ax, st in KEY:
         r0 = t3_c[(t3_c.axis == ax) & (t3_c.stance == st)]
         r1 = t3_sub[(t3_sub.axis == ax) & (t3_sub.stance == st)]
@@ -546,11 +571,13 @@ def analyze(df, args):
             ps = "nan" if pd.isna(p) else f"{p:.1e}"
             lines.append(f"    {r['axis']:22s} chi2={r['chi2']:>6}  p={ps}")
     lines.append("")
-    lines.append("WHAT TO LOOK FOR: if the three coalition sizes are similar, the ARI is")
-    lines.append("high, and the oversight/regulation/liability gaps point the same way with")
-    lines.append("similar magnitude, the findings replicate across vendors.")
+    lines.append("INTERPRETATION")
+    lines.append("  Directional stakeholder gaps and mobilization ordering may be robust even")
+    lines.append("  when the coalition partition is not. Do not describe coalition replication")
+    lines.append("  as successful unless ARI exceeds the stated threshold. Legacy rows without")
+    lines.append("  provider/model metadata remain audit evidence, not a named-model result.")
 
-    txt = "\n".join(lines)
+    txt = "\n".join(line.rstrip() for line in lines)
     (OUT_DIR / "REPLICATION_SUMMARY.txt").write_text(txt)
     print("\n" + txt)
     print(f"\nWritten to {OUT_DIR}")

@@ -26,7 +26,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 LABEL = {"HSP": "Health systems / providers", "HIT": "Health IT vendors",
          "AIC": "AI companies", "MPS": "Medical professional societies",
          "ADV": "Advocacy organizations", "PAY": "Payers",
-         "POL": "Policy / government", "LAB": "Laboratories",
+         "POL": "Policy / academic", "LAB": "Labor organizations",
          "TEC": "Technology / pharma / device", "IND": "Individuals"}
 ORG = ["MPS", "HSP", "HIT", "AIC", "TEC", "PAY", "LAB", "POL", "ADV"]
 
@@ -69,7 +69,7 @@ def main() -> None:
 
     o = g[g["t"].isin(ORG)]["n"].dropna()
     i = g[g["t"] == "IND"]["n"].dropna()
-    _, pu = mannwhitneyu(o, i, alternative="greater")
+    _, pu = mannwhitneyu(o, i, alternative="two-sided")
     print(f"organized median {o.median()} vs individuals {i.median()}, "
           f"Mann-Whitney p = {pu:.1e}")
 
@@ -78,7 +78,7 @@ def main() -> None:
         x = g[g["t"] == ct]["n"].dropna()
         if len(x) > 1:
             names.append(ct)
-            ps.append(mannwhitneyu(x, i, alternative="greater")[1])
+            ps.append(mannwhitneyu(x, i, alternative="two-sided")[1])
     rej, padj, _, _ = multipletests(ps, method="fdr_bh")
     print("pairwise vs individuals (BH-FDR adjusted):")
     for nm, pa, r in zip(names, padj, rej):

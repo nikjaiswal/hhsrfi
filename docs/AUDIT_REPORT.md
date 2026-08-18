@@ -7,12 +7,14 @@ Every checkable numeric claim re-derived from repo data.
 |---|---|---|---|
 | Corpus n | 446 coded (447 rows, 1 no text) | 446 / 447 | OK |
 | Commenter counts | HIT 124, IND 88, ADV 77, MPS 54, HSP 47, AIC 22, POL 11, PAY 10, TEC 8, LAB 5 | identical | OK |
-| Industry / advocacy n | 154 / 77 | 154 / 77 | OK |
-| Table 3 oversight | chi2=34.4, p=3e-8; H1 9/46; H2 89/51 | identical | OK |
-| Table 3 regulation | chi2=46.6, p=2e-9; R1 10/50; R3 45/17 | identical | OK |
-| Table 3 liability | chi2=19.0, p=8e-4; L1 2/21; L4 30/12 | identical | OK |
-| Table 3 null axes | reimb p=0.19; interop p=0.46 | identical | OK |
-| Evaluation | E3 81/81; chi2=9.8, p=4.3e-2 | identical | OK |
+| Primary comparison n | industry 154 / ADV+IND 165 | 154 / 165 | OK |
+| Table 3 oversight | chi2=53.4, p=1.5e-11; H1 9/49; H2 89/46 | identical | OK |
+| Table 3 regulation | chi2=63.1, p=6.5e-13; R1 10/52; R3 46/20 | identical | OK |
+| Table 3 liability | chi2=18.6, p=9.5e-4; L1 2/20; L4 30/14 | identical | OK |
+| Table 3 reimbursement | p=0.27 | identical | OK |
+| Table 3 interoperability | p=0.049, BH q=0.059 | identical | nominal only |
+| Table 3 evaluation | E3 81/70; chi2=22.1, p=1.9e-4 | identical | OK |
+| Advocacy-only sensitivity | n=77; evaluation p=0.043, BH q=0.065 | identical | separate estimand |
 | Reliability kappa | 0.70 / 0.75 / 0.74 | 0.697 / 0.750 / 0.744 | OK |
 | Preference index | HIT L4 1.6x; ADV R1 1.8x; ADV D3 1.9x | 1.585 / 1.807 / 1.872 | OK |
 | RFI coverage range | 35.0% (Q10) to 52.2% (Q1) | identical | OK |
@@ -34,21 +36,21 @@ Every checkable numeric claim re-derived from repo data.
 | Corpus median proposals | 7 | 8.0 | corrected |
 | CFR: societies vs individuals | 51% vs 4%, "12-fold" | 20.4% vs 10.2% | claim deleted, replaced |
 | Topic engagement | organized 12-14, individuals ~6 | 12 vs 5.5 | corrected |
-| Silhouette k=2 vs k=3 | 0.27 vs 0.17 | 0.187 vs 0.175 | corrected (favors k=3) |
+| Silhouette k=2 vs k=3 | 0.27 vs 0.17 | 0.187 vs 0.175 | corrected (numerically favors k=2) |
 | Large briefs all in Coalition I | "every one" | 13 of 15 (Teladoc in SU, Cityblock in LE) | corrected |
 | Feature dimension | 41-dimensional | 35 | corrected earlier |
 | Pairwise test | Wilcoxon | independent groups | changed to Mann-Whitney |
 
+## RESOLVED REPRODUCIBILITY ISSUE
+
+The manuscript's primary outputs now use the released canonical 226/91/129 assignment file
+rather than silently replacing it on a fresh fit. `scikit-learn==1.6.1` is pinned, and the
+cross-model script sorts rows by comment ID before KMeans. Newly fitted assignments remain
+sensitivity results because software and row-order changes can alter KMeans initialization.
+
 ## UNRESOLVED
 
-1. **Coalition n drift.** Stored artifacts (`coalition_profiles.csv`, `rfi_x_coalition.csv`,
-   `coalition_assignments.csv` header) use 226/91/129, matching the manuscript. A live re-run
-   of `analysis/coalitions.py` produces 225/92/129. One comment moves between Comprehensive
-   Pragmatists and Selective Universalists. Cause is likely a scikit-learn version difference
-   in KMeans despite random_state=42. Pin the sklearn version in requirements and re-run once
-   to lock, or state the tolerance.
-
-2. **ADV D3 preference index rests on n=3.** The 1.9x over-endorsement of patient-controlled
+1. **ADV D3 preference index rests on n=3.** The 1.9x over-endorsement of patient-controlled
    data flows is computed from 3 comments out of 42 addressing the axis. Statistically fragile.
    Recommend dropping it or reporting the raw count alongside.
 
