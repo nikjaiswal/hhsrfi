@@ -1,4 +1,4 @@
-CROSS-MODEL REPLICATION: openai gpt-4o vs Claude Opus 4.7
+CROSS-MODEL REPLICATION: unverified second-model run vs Claude Sonnet 4.6
 Comments coded by both models: 446
 
 1. PER-VARIABLE AGREEMENT

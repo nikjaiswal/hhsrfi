@@ -20,6 +20,7 @@ Options you probably do not need:
     --analyze-only        skip extraction, just re-run analysis on existing codes
 
 Outputs land in output/cross_model/:
+    run_metadata.json           provider/model/prompt/schema provenance
     second_model_codes.jsonl     raw extractions (resume file)
     second_model_codes.csv       tidy codes
     agreement_table.csv          per-variable kappa + % agreement
@@ -30,12 +31,14 @@ Outputs land in output/cross_model/:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -79,6 +82,8 @@ REVIEWER_B = ROOT / "validation" / "v2_reviewer_b.csv"
 OUT_DIR = ROOT / "output" / "cross_model"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 JSONL = OUT_DIR / "second_model_codes.jsonl"
+RUN_METADATA = OUT_DIR / "run_metadata.json"
+PRIMARY_MODEL_LABEL = "Claude Sonnet 4.6"
 
 POSITION_VARS = ["pos_oversight", "pos_regulation", "pos_liability",
                  "pos_reimbursement", "pos_interoperability", "pos_evaluation"]
@@ -169,12 +174,81 @@ PRICING = {
     "claude-haiku-4-5-20251001": (1.00, 5.00),
 }
 
+DEFAULT_MODELS = {
+    "openai": "gpt-4o",
+    "gemini": "gemini-2.5-pro",
+    "anthropic": "claude-sonnet-4-6",
+}
+
 
 def price_for(model):
     for k, v in PRICING.items():
         if model.startswith(k) or k.startswith(model):
             return v
     return (PRICE_IN, PRICE_OUT)
+
+
+def prompt_metadata() -> dict:
+    """Return stable identifiers for the coding prompt and output schema."""
+    schema_json = json.dumps(TOOL_SCHEMA, sort_keys=True, separators=(",", ":"))
+    return {
+        "system_prompt_sha256": hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "user_prompt_builder": "prompt.build_user_prompt",
+        "tool_schema_sha256": hashlib.sha256(schema_json.encode("utf-8")).hexdigest(),
+    }
+
+
+def load_run_metadata() -> dict | None:
+    if not RUN_METADATA.exists():
+        return None
+    try:
+        return json.loads(RUN_METADATA.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.exit(f"Cannot read {RUN_METADATA}: {exc}")
+
+
+def ensure_run_metadata(args) -> dict:
+    """Create or validate provenance before writing any extraction rows."""
+    expected = {
+        "provider": args.provider,
+        "model": args.model,
+        **prompt_metadata(),
+    }
+    existing = load_run_metadata()
+    if existing is None:
+        if JSONL.exists() and JSONL.stat().st_size:
+            sys.exit(
+                f"Existing codes in {JSONL} have no run metadata. Do not append or infer "
+                "their model. Archive them and rerun extraction to establish provenance."
+            )
+        metadata = {
+            **expected,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        RUN_METADATA.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        return metadata
+
+    mismatches = [
+        key for key, value in expected.items()
+        if existing.get(key) != value
+    ]
+    if mismatches:
+        sys.exit(
+            "Existing run metadata does not match this request for: "
+            + ", ".join(mismatches)
+            + ". Use a separate output directory or archive the existing run."
+        )
+    return existing
+
+
+def second_model_label() -> str:
+    """Label saved codes only from their persisted provenance."""
+    metadata = load_run_metadata()
+    if not metadata:
+        return "unverified second-model run"
+    provider = metadata.get("provider") or "unknown provider"
+    model = metadata.get("model") or "unknown model"
+    return f"{provider} {model}"
 
 
 def flatten(e: dict) -> dict:
@@ -192,6 +266,7 @@ def flatten(e: dict) -> dict:
 
 # ---------------------- extraction ----------------------
 def run_extraction(df, ids, args):
+    run_meta = ensure_run_metadata(args)
     done = set()
     if JSONL.exists():
         for line in JSONL.read_text().splitlines():
@@ -229,6 +304,14 @@ def run_extraction(df, ids, args):
             try:
                 rec = flatten(caller(args.model, SYSTEM_PROMPT, user))
                 rec["id"] = cid
+                rec["_meta"] = {
+                    "provider": run_meta["provider"],
+                    "model": run_meta["model"],
+                    "system_prompt_sha256": run_meta["system_prompt_sha256"],
+                    "user_prompt_sha256": hashlib.sha256(user.encode("utf-8")).hexdigest(),
+                    "tool_schema_sha256": run_meta["tool_schema_sha256"],
+                    "extracted_at": datetime.now(timezone.utc).isoformat(),
+                }
                 with lock:
                     with open(JSONL, "a") as f:
                         f.write(json.dumps(rec) + "\n")
@@ -401,7 +484,7 @@ def analyze(df, args):
            ("pos_regulation", "R1"), ("pos_liability", "L4"),
            ("pos_evaluation", "E3")]
     lines = []
-    lines.append(f"CROSS-MODEL REPLICATION: {args.provider} {args.model} vs Claude Opus 4.7")
+    lines.append(f"CROSS-MODEL REPLICATION: {second_model_label()} vs {PRIMARY_MODEL_LABEL}")
     lines.append(f"Comments coded by both models: {len(idx)}")
     lines.append("")
     lines.append("1. PER-VARIABLE AGREEMENT")
@@ -547,7 +630,7 @@ def analyze_validation(df, args):
 
     lines = []
     lines.append(f"FOUR-WAY RELIABILITY ON THE HUMAN-VALIDATED SAMPLE")
-    lines.append(f"Second model: {args.provider} {args.model}   n = {len(idx)}")
+    lines.append(f"Second model: {second_model_label()}   n = {len(idx)}")
     lines.append("")
     hdr = f"{'variable':22s}{'Cl-A':>7s}{'Cl-B':>7s}{'2nd-A':>7s}{'2nd-B':>7s}{'A-B':>7s}"
     lines.append(hdr)
@@ -581,8 +664,8 @@ def analyze_validation(df, args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", choices=list(CALLERS), default="openai")
-    ap.add_argument("--model", default="gpt-4o")
+    ap.add_argument("--provider", choices=list(CALLERS), default=None)
+    ap.add_argument("--model", default=None)
     ap.add_argument("--subsample", action="store_true")
     ap.add_argument("--validation-sample", action="store_true",
                     help="Code the 100 human-reviewed comments and report a "
@@ -592,11 +675,24 @@ def main():
     ap.add_argument("--analyze-only", action="store_true")
     args = ap.parse_args()
 
-    keyvar = {"openai": "OPENAI_API_KEY",
-              "gemini": "GOOGLE_API_KEY",
-              "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
-    if not args.analyze_only and not os.environ.get(keyvar):
-        sys.exit(f"Set your key first:\n\n    export {keyvar}=...\n")
+    if args.analyze_only:
+        metadata = load_run_metadata()
+        if metadata:
+            if args.provider and args.provider != metadata.get("provider"):
+                sys.exit("--provider conflicts with the saved run metadata.")
+            if args.model and args.model != metadata.get("model"):
+                sys.exit("--model conflicts with the saved run metadata.")
+        elif args.provider or args.model:
+            print("WARNING: command-line values cannot establish provenance for existing "
+                  "rows; outputs will remain labeled as an unverified second-model run.")
+    else:
+        args.provider = args.provider or "openai"
+        args.model = args.model or DEFAULT_MODELS[args.provider]
+        keyvar = {"openai": "OPENAI_API_KEY",
+                  "gemini": "GOOGLE_API_KEY",
+                  "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
+        if not os.environ.get(keyvar):
+            sys.exit(f"Set your key first:\n\n    export {keyvar}=...\n")
 
     df = pd.read_csv(INPUT_CSV, dtype=str).fillna("")
     df = df[df["id"] != ""].drop_duplicates(subset="id").set_index("id")
