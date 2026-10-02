@@ -20,22 +20,26 @@ Options you probably do not need:
     --analyze-only        skip extraction, just re-run analysis on existing codes
 
 Outputs land in output/cross_model/:
+    run_metadata.json           provider/model/prompt/schema provenance
     second_model_codes.jsonl     raw extractions (resume file)
     second_model_codes.csv       tidy codes
     agreement_table.csv          per-variable kappa + % agreement
     coalition_comparison.csv     coalition sizes, both models
-    table3_comparison.csv        industry-vs-advocacy, both models
+    table3_comparison.csv        primary 154-vs-165 comparison, both models
+    table3_advocacy_only_sensitivity.csv  industry-vs-advocacy sensitivity
     REPLICATION_SUMMARY.txt      paste-ready summary
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -79,6 +83,8 @@ REVIEWER_B = ROOT / "validation" / "v2_reviewer_b.csv"
 OUT_DIR = ROOT / "output" / "cross_model"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 JSONL = OUT_DIR / "second_model_codes.jsonl"
+RUN_METADATA = OUT_DIR / "run_metadata.json"
+PRIMARY_MODEL_LABEL = "Claude Sonnet 4.6"
 
 POSITION_VARS = ["pos_oversight", "pos_regulation", "pos_liability",
                  "pos_reimbursement", "pos_interoperability", "pos_evaluation"]
@@ -169,12 +175,81 @@ PRICING = {
     "claude-haiku-4-5-20251001": (1.00, 5.00),
 }
 
+DEFAULT_MODELS = {
+    "openai": "gpt-4o",
+    "gemini": "gemini-2.5-pro",
+    "anthropic": "claude-sonnet-4-6",
+}
+
 
 def price_for(model):
     for k, v in PRICING.items():
         if model.startswith(k) or k.startswith(model):
             return v
     return (PRICE_IN, PRICE_OUT)
+
+
+def prompt_metadata() -> dict:
+    """Return stable identifiers for the coding prompt and output schema."""
+    schema_json = json.dumps(TOOL_SCHEMA, sort_keys=True, separators=(",", ":"))
+    return {
+        "system_prompt_sha256": hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "user_prompt_builder": "prompt.build_user_prompt",
+        "tool_schema_sha256": hashlib.sha256(schema_json.encode("utf-8")).hexdigest(),
+    }
+
+
+def load_run_metadata() -> dict | None:
+    if not RUN_METADATA.exists():
+        return None
+    try:
+        return json.loads(RUN_METADATA.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.exit(f"Cannot read {RUN_METADATA}: {exc}")
+
+
+def ensure_run_metadata(args) -> dict:
+    """Create or validate provenance before writing any extraction rows."""
+    expected = {
+        "provider": args.provider,
+        "model": args.model,
+        **prompt_metadata(),
+    }
+    existing = load_run_metadata()
+    if existing is None:
+        if JSONL.exists() and JSONL.stat().st_size:
+            sys.exit(
+                f"Existing codes in {JSONL} have no run metadata. Do not append or infer "
+                "their model. Archive them and rerun extraction to establish provenance."
+            )
+        metadata = {
+            **expected,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        RUN_METADATA.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        return metadata
+
+    mismatches = [
+        key for key, value in expected.items()
+        if existing.get(key) != value
+    ]
+    if mismatches:
+        sys.exit(
+            "Existing run metadata does not match this request for: "
+            + ", ".join(mismatches)
+            + ". Use a separate output directory or archive the existing run."
+        )
+    return existing
+
+
+def second_model_label() -> str:
+    """Label saved codes only from their persisted provenance."""
+    metadata = load_run_metadata()
+    if not metadata:
+        return "unverified second-model run"
+    provider = metadata.get("provider") or "unknown provider"
+    model = metadata.get("model") or "unknown model"
+    return f"{provider} {model}"
 
 
 def flatten(e: dict) -> dict:
@@ -192,6 +267,7 @@ def flatten(e: dict) -> dict:
 
 # ---------------------- extraction ----------------------
 def run_extraction(df, ids, args):
+    run_meta = ensure_run_metadata(args)
     done = set()
     if JSONL.exists():
         for line in JSONL.read_text().splitlines():
@@ -229,6 +305,14 @@ def run_extraction(df, ids, args):
             try:
                 rec = flatten(caller(args.model, SYSTEM_PROMPT, user))
                 rec["id"] = cid
+                rec["_meta"] = {
+                    "provider": run_meta["provider"],
+                    "model": run_meta["model"],
+                    "system_prompt_sha256": run_meta["system_prompt_sha256"],
+                    "user_prompt_sha256": hashlib.sha256(user.encode("utf-8")).hexdigest(),
+                    "tool_schema_sha256": run_meta["tool_schema_sha256"],
+                    "extracted_at": datetime.now(timezone.utc).isoformat(),
+                }
                 with lock:
                     with open(JSONL, "a") as f:
                         f.write(json.dumps(rec) + "\n")
@@ -259,6 +343,9 @@ def run_extraction(df, ids, args):
 # ---------------------- analysis ----------------------
 def cluster_and_label(codes: pd.DataFrame) -> pd.Series:
     """Replicate analysis/coalitions.py: one-hot, KMeans k=3, label by engagement profile."""
+    # KMeans initialization is row-order sensitive even with random_state fixed.
+    # Stable comment-ID order makes independent model runs directly reproducible.
+    codes = codes.sort_index()
     pos = pd.DataFrame({v: codes[v].apply(_s) for v in POSITION_VARS}, index=codes.index)
     X = OneHotEncoder(sparse_output=False, handle_unknown="ignore").fit_transform(pos.values)
     lab = KMeans(n_clusters=3, n_init=100, random_state=42).fit_predict(X)
@@ -278,10 +365,14 @@ def cluster_and_label(codes: pd.DataFrame) -> pd.Series:
     return pd.Series([names[c] for c in lab], index=codes.index)
 
 
-def head_to_head(codes: pd.DataFrame, types: pd.Series):
-    """Industry vs advocacy per-stance shares among addressing, plus axis chi2."""
+def head_to_head(
+    codes: pd.DataFrame,
+    types: pd.Series,
+    comparison_codes=("ADV", "IND"),
+):
+    """Industry vs a defined comparison group among commenters addressing an axis."""
     ind = codes[types.isin(INDUSTRY)]
-    adv = codes[types == "ADV"]
+    adv = codes[types.isin(comparison_codes)]
     rows, tests = [], []
     for v in POSITION_VARS:
         na = POSITION_NULL[v]
@@ -312,9 +403,9 @@ def analyze(df, args):
     if not JSONL.exists():
         sys.exit("No extractions found. Run without --analyze-only first.")
     second = pd.DataFrame([json.loads(l) for l in JSONL.read_text().splitlines()])
-    second = second.drop_duplicates(subset="id", keep="last").set_index("id")
+    second = second.drop_duplicates(subset="id", keep="last").set_index("id").sort_index()
     second.to_csv(OUT_DIR / "second_model_codes.csv")
-    idx = [i for i in second.index if i in df.index]
+    idx = sorted(i for i in second.index if i in df.index)
     second, claude = second.loc[idx], df.loc[idx]
     print(f"\nAnalyzing {len(idx)} comments coded by both models.")
 
@@ -351,12 +442,25 @@ def analyze(df, args):
                          "second_model": coal_second.value_counts()}).fillna(0).astype(int)
     comp.to_csv(OUT_DIR / "coalition_comparison.csv")
 
-    # 3. Table 3 replication (fully independent: second model's own commenter_type)
+    # 3. Primary Table 3 replication: industry vs advocacy organizations plus
+    # individuals (the prespecified 154-vs-165 comparison in the primary corpus).
     t3_c, tests_c = head_to_head(claude_pos, claude["coded_commenter_type"].apply(_s))
     t3_s, tests_s = head_to_head(second, second["commenter_type"].apply(_s))
     merged = t3_c.merge(t3_s, on=["axis", "stance"], how="outer",
                         suffixes=("_claude", "_second")).fillna(0)
     merged.to_csv(OUT_DIR / "table3_comparison.csv", index=False)
+
+    # Separate sensitivity estimand: industry vs advocacy organizations alone.
+    adv_only_rows, adv_only_tests = head_to_head(
+        claude_pos,
+        claude["coded_commenter_type"].apply(_s),
+        comparison_codes=("ADV",),
+    )
+    adv_only_rows.merge(
+        adv_only_tests,
+        on="axis",
+        how="left",
+    ).to_csv(OUT_DIR / "table3_advocacy_only_sensitivity.csv", index=False)
 
     # 3b. SENSITIVITY: second model's commenter_type + Claude's positions.
     # Pre-specified principle: each variable coded by whichever instrument agreed
@@ -401,7 +505,7 @@ def analyze(df, args):
            ("pos_regulation", "R1"), ("pos_liability", "L4"),
            ("pos_evaluation", "E3")]
     lines = []
-    lines.append(f"CROSS-MODEL REPLICATION: {args.provider} {args.model} vs Claude Opus 4.7")
+    lines.append(f"CROSS-MODEL REPLICATION: {second_model_label()} vs {PRIMARY_MODEL_LABEL}")
     lines.append(f"Comments coded by both models: {len(idx)}")
     lines.append("")
     lines.append("1. PER-VARIABLE AGREEMENT")
@@ -412,9 +516,13 @@ def analyze(df, args):
     lines.append(comp.to_string())
     lines.append(f"\nAdjusted Rand index between the two coalition solutions: {ari:.3f}")
     lines.append("(ARI 1.0 = identical partitions; >0.5 = strong structural replication)")
+    if ari >= 0.5:
+        lines.append("Interpretation: the coalition partition shows strong structural replication.")
+    else:
+        lines.append("Interpretation: the coalition partition does NOT show strong structural replication.")
     lines.append("")
-    lines.append("3. INDUSTRY vs ADVOCACY, KEY STANCES (% of those addressing)")
-    lines.append(f"{'axis':22s}{'stance':7s}{'Claude ind/adv':>18s}{'Second ind/adv':>18s}")
+    lines.append("3. INDUSTRY vs ADVOCACY+INDIVIDUALS, KEY STANCES (% addressing)")
+    lines.append(f"{'axis':22s}{'stance':7s}{'Primary ind/cmp':>18s}{'Second ind/cmp':>18s}")
     for ax, st in KEY:
         r = merged[(merged.axis == ax) & (merged.stance == st)]
         if len(r):
@@ -425,7 +533,7 @@ def analyze(df, args):
     lines.append("")
     lines.append("3b. SENSITIVITY: stakeholder groups from the second model,")
     lines.append("    positions from the primary model (best instrument per variable)")
-    lines.append(f"{'axis':22s}{'stance':7s}{'primary ind/adv':>18s}{'substituted':>18s}")
+    lines.append(f"{'axis':22s}{'stance':7s}{'primary ind/cmp':>18s}{'substituted':>18s}")
     for ax, st in KEY:
         r0 = t3_c[(t3_c.axis == ax) & (t3_c.stance == st)]
         r1 = t3_sub[(t3_sub.axis == ax) & (t3_sub.stance == st)]
@@ -463,11 +571,13 @@ def analyze(df, args):
             ps = "nan" if pd.isna(p) else f"{p:.1e}"
             lines.append(f"    {r['axis']:22s} chi2={r['chi2']:>6}  p={ps}")
     lines.append("")
-    lines.append("WHAT TO LOOK FOR: if the three coalition sizes are similar, the ARI is")
-    lines.append("high, and the oversight/regulation/liability gaps point the same way with")
-    lines.append("similar magnitude, the findings replicate across vendors.")
+    lines.append("INTERPRETATION")
+    lines.append("  Directional stakeholder gaps and mobilization ordering may be robust even")
+    lines.append("  when the coalition partition is not. Do not describe coalition replication")
+    lines.append("  as successful unless ARI exceeds the stated threshold. Legacy rows without")
+    lines.append("  provider/model metadata remain audit evidence, not a named-model result.")
 
-    txt = "\n".join(lines)
+    txt = "\n".join(line.rstrip() for line in lines)
     (OUT_DIR / "REPLICATION_SUMMARY.txt").write_text(txt)
     print("\n" + txt)
     print(f"\nWritten to {OUT_DIR}")
@@ -547,7 +657,7 @@ def analyze_validation(df, args):
 
     lines = []
     lines.append(f"FOUR-WAY RELIABILITY ON THE HUMAN-VALIDATED SAMPLE")
-    lines.append(f"Second model: {args.provider} {args.model}   n = {len(idx)}")
+    lines.append(f"Second model: {second_model_label()}   n = {len(idx)}")
     lines.append("")
     hdr = f"{'variable':22s}{'Cl-A':>7s}{'Cl-B':>7s}{'2nd-A':>7s}{'2nd-B':>7s}{'A-B':>7s}"
     lines.append(hdr)
@@ -581,8 +691,8 @@ def analyze_validation(df, args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", choices=list(CALLERS), default="openai")
-    ap.add_argument("--model", default="gpt-4o")
+    ap.add_argument("--provider", choices=list(CALLERS), default=None)
+    ap.add_argument("--model", default=None)
     ap.add_argument("--subsample", action="store_true")
     ap.add_argument("--validation-sample", action="store_true",
                     help="Code the 100 human-reviewed comments and report a "
@@ -592,11 +702,24 @@ def main():
     ap.add_argument("--analyze-only", action="store_true")
     args = ap.parse_args()
 
-    keyvar = {"openai": "OPENAI_API_KEY",
-              "gemini": "GOOGLE_API_KEY",
-              "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
-    if not args.analyze_only and not os.environ.get(keyvar):
-        sys.exit(f"Set your key first:\n\n    export {keyvar}=...\n")
+    if args.analyze_only:
+        metadata = load_run_metadata()
+        if metadata:
+            if args.provider and args.provider != metadata.get("provider"):
+                sys.exit("--provider conflicts with the saved run metadata.")
+            if args.model and args.model != metadata.get("model"):
+                sys.exit("--model conflicts with the saved run metadata.")
+        elif args.provider or args.model:
+            print("WARNING: command-line values cannot establish provenance for existing "
+                  "rows; outputs will remain labeled as an unverified second-model run.")
+    else:
+        args.provider = args.provider or "openai"
+        args.model = args.model or DEFAULT_MODELS[args.provider]
+        keyvar = {"openai": "OPENAI_API_KEY",
+                  "gemini": "GOOGLE_API_KEY",
+                  "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
+        if not os.environ.get(keyvar):
+            sys.exit(f"Set your key first:\n\n    export {keyvar}=...\n")
 
     df = pd.read_csv(INPUT_CSV, dtype=str).fillna("")
     df = df[df["id"] != ""].drop_duplicates(subset="id").set_index("id")

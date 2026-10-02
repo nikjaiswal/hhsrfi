@@ -1,4 +1,4 @@
-CROSS-MODEL REPLICATION: openai gpt-4o vs Claude Opus 4.7
+CROSS-MODEL REPLICATION: unverified second-model run vs Claude Sonnet 4.6
 Comments coded by both models: 446
 
 1. PER-VARIABLE AGREEMENT
@@ -18,36 +18,37 @@ Mean kappa across six position axes: 0.589
 
 2. COALITION STRUCTURE REPLICATION
                            claude  second_model
-Comprehensive Pragmatists     233            93
-Limited Engagement            125           165
-Selective Universalists        88           188
+Comprehensive Pragmatists     224           162
+Limited Engagement            134            93
+Selective Universalists        88           191
 
-Adjusted Rand index between the two coalition solutions: 0.268
+Adjusted Rand index between the two coalition solutions: 0.291
 (ARI 1.0 = identical partitions; >0.5 = strong structural replication)
+Interpretation: the coalition partition does NOT show strong structural replication.
 
-3. INDUSTRY vs ADVOCACY, KEY STANCES (% of those addressing)
-axis                  stance     Claude ind/adv    Second ind/adv
-pos_oversight         H1            9/46             30/71       
-pos_oversight         H2           89/51             41/14       
-pos_regulation        R1           10/50             16/45       
-pos_liability         L4           30/12             41/31       
-pos_evaluation        E3           81/81             65/77       
+3. INDUSTRY vs ADVOCACY+INDIVIDUALS, KEY STANCES (% addressing)
+axis                  stance    Primary ind/cmp    Second ind/cmp
+pos_oversight         H1            9/49             30/61
+pos_oversight         H2           89/46             41/18
+pos_regulation        R1           10/52             16/50
+pos_liability         L4           30/14             41/25
+pos_evaluation        E3           81/69             65/50
 
 3b. SENSITIVITY: stakeholder groups from the second model,
     positions from the primary model (best instrument per variable)
-axis                  stance    primary ind/adv       substituted
-pos_oversight         H1            9/46              8/46       
-pos_oversight         H2           89/51             90/51       
-pos_regulation        R1           10/50              8/45       
-pos_liability         L4           30/12             28/17       
-pos_evaluation        E3           81/81             82/74       
+axis                  stance    primary ind/cmp       substituted
+pos_oversight         H1            9/49              8/52
+pos_oversight         H2           89/46             90/43
+pos_regulation        R1           10/52              8/53
+pos_liability         L4           30/14             28/14
+pos_evaluation        E3           81/69             82/62
   Axis-level tests under substitution:
-    pos_oversight          chi2=  25.6  p=2.7e-06
-    pos_regulation         chi2=  28.3  p=1.1e-05
-    pos_liability          chi2=  25.2  p=4.7e-05
-    pos_reimbursement      chi2=   2.2  p=7.0e-01
-    pos_interoperability   chi2=   3.5  p=4.8e-01
-    pos_evaluation         chi2=   3.1  p=3.8e-01
+    pos_oversight          chi2=  54.7  p=7.8e-12
+    pos_regulation         chi2=  58.7  p=5.3e-12
+    pos_liability          chi2=  21.2  p=2.9e-04
+    pos_reimbursement      chi2=   8.5  p=7.6e-02
+    pos_interoperability   chi2=   5.9  p=2.0e-01
+    pos_evaluation         chi2=  23.6  p=9.7e-05
 
 3c. MOBILIZATION ORDERING (does the depth finding survive?)
 type      n  primary med  second med
@@ -55,10 +56,10 @@ AIC      22         10.0        12.0
 HSP      47         10.0        15.0
 HIT     124          9.5        13.0
 ADV      77          8.0        12.0
-PAY      10          8.0        15.0
 MPS      54          8.0        11.0
-POL      11          7.0        10.0
+PAY      10          8.0        15.0
 LAB       5          7.0        11.0
+POL      11          7.0        10.0
 TEC       8          5.5         5.5
 IND      88          3.5         3.5
   Spearman rho between the two median rankings: 0.844 (p=2.1e-03)
@@ -70,20 +71,22 @@ IND      88          3.5         3.5
 
 4. AXIS-LEVEL TESTS
   Claude:
-    pos_oversight          chi2=  34.4  p=3.3e-08
-    pos_regulation         chi2=  46.6  p=1.8e-09
-    pos_liability          chi2=  19.0  p=7.8e-04
-    pos_reimbursement      chi2=   6.1  p=1.9e-01
-    pos_interoperability   chi2=   3.6  p=4.6e-01
-    pos_evaluation         chi2=   9.8  p=4.3e-02
+    pos_oversight          chi2=  53.4  p=1.5e-11
+    pos_regulation         chi2=  63.1  p=6.5e-13
+    pos_liability          chi2=  18.6  p=9.5e-04
+    pos_reimbursement      chi2=   5.2  p=2.7e-01
+    pos_interoperability   chi2=   9.5  p=4.9e-02
+    pos_evaluation         chi2=  22.1  p=1.9e-04
   Second model:
-    pos_oversight          chi2=  11.8  p=8.0e-03
-    pos_regulation         chi2=  13.8  p=8.0e-03
-    pos_liability          chi2=  24.8  p=5.5e-05
-    pos_reimbursement      chi2=   4.7  p=3.1e-01
-    pos_interoperability   chi2=   6.9  p=1.4e-01
-    pos_evaluation         chi2=   7.3  p=1.2e-01
+    pos_oversight          chi2=  15.0  p=1.8e-03
+    pos_regulation         chi2=  34.7  p=5.3e-07
+    pos_liability          chi2=  20.3  p=4.4e-04
+    pos_reimbursement      chi2=   9.3  p=5.5e-02
+    pos_interoperability   chi2=   4.1  p=3.9e-01
+    pos_evaluation         chi2=  31.7  p=2.2e-06
 
-WHAT TO LOOK FOR: if the three coalition sizes are similar, the ARI is
-high, and the oversight/regulation/liability gaps point the same way with
-similar magnitude, the findings replicate across vendors.
+INTERPRETATION
+  Directional stakeholder gaps and mobilization ordering may be robust even
+  when the coalition partition is not. Do not describe coalition replication
+  as successful unless ARI exceeds the stated threshold. Legacy rows without
+  provider/model metadata remain audit evidence, not a named-model result.
